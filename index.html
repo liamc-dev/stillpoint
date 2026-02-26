@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Stillpoint</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;1,300&display=swap');
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    overflow: hidden;
+    cursor: none;
+    background: #0a0a0f;
+    font-family: 'Cormorant Garamond', serif;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  canvas {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+  }
+
+  .cursor {
+    position: fixed;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    pointer-events: none;
+    z-index: 1000;
+    transform: translate(-50%, -50%);
+    transition: width 0.3s, height 0.3s, opacity 0.3s;
+    mix-blend-mode: screen;
+  }
+
+  .intro {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+    background: #0a0a0f;
+    transition: opacity 1.5s ease;
+  }
+
+  .intro.hidden {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .intro h1 {
+    font-size: clamp(2.5rem, 6vw, 5rem);
+    font-weight: 300;
+    letter-spacing: 0.3em;
+    color: #e8e4df;
+    margin-bottom: 0.5em;
+    text-transform: lowercase;
+  }
+
+  .intro p {
+    font-size: clamp(0.9rem, 1.8vw, 1.1rem);
+    font-weight: 300;
+    font-style: italic;
+    color: #7a756e;
+    letter-spacing: 0.15em;
+    margin-bottom: 3em;
+  }
+
+  .enter-btn {
+    background: none;
+    border: 1px solid #3a3530;
+    color: #a89f94;
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 1rem;
+    font-weight: 300;
+    letter-spacing: 0.25em;
+    padding: 0.8em 2.5em;
+    cursor: pointer;
+    transition: all 0.5s ease;
+    text-transform: lowercase;
+  }
+
+  .enter-btn:hover {
+    border-color: #7a756e;
+    color: #e8e4df;
+    background: rgba(255,255,255,0.03);
+  }
+
+  .env-nav {
+    position: fixed;
+    bottom: 2.5rem;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 2rem;
+    z-index: 50;
+    opacity: 0;
+    transition: opacity 1s ease;
+  }
+
+  .env-nav.visible { opacity: 1; }
+
+  .env-btn {
+    background: none;
+    border: none;
+    color: #4a4540;
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 0.85rem;
+    font-weight: 300;
+    letter-spacing: 0.2em;
+    cursor: pointer;
+    transition: color 0.5s ease;
+    text-transform: lowercase;
+    padding: 0.5em;
+  }
+
+  .env-btn:hover, .env-btn.active {
+    color: #a89f94;
+  }
+
+  .env-label {
+    position: fixed;
+    top: 2.5rem;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 0.8rem;
+    font-weight: 300;
+    letter-spacing: 0.3em;
+    color: #2a2520;
+    z-index: 50;
+    text-transform: lowercase;
+    opacity: 0;
+    transition: opacity 1s ease, color 1s ease;
+  }
+
+  .env-label.visible { opacity: 1; }
+</style>
+</head>
+<body>
+
+<div class="cursor" id="cursor"></div>
+
+<div class="intro" id="intro">
+  <h1>stillpoint</h1>
+  <p>click anywhere to begin</p>
+  <button class="enter-btn" id="enterBtn">enter</button>
+</div>
+
+<div class="env-label" id="envLabel">twilight</div>
+
+<nav class="env-nav" id="envNav">
+  <button class="env-btn active" data-env="twilight">twilight</button>
+  <button class="env-btn" data-env="dawn">dawn</button>
+  <button class="env-btn" data-env="forest">forest</button>
+  <button class="env-btn" data-env="ocean">ocean</button>
+</nav>
+
+<canvas id="canvas"></canvas>
+
+<script>
+const environments = {
+  twilight: {
+    notes: ['C3','E3','G3','B3','D4','E4','G4','B4','D5'],
+    bg: [10, 10, 18],
+    colors: [[120,100,160],[80,70,140],[160,130,180],[60,50,120]],
+    accent: [180,160,220],
+    noiseVol: -32,
+    reverbDecay: 8,
+    filterBase: 400,
+  },
+  dawn: {
+    notes: ['D3','F#3','A3','C#4','E4','F#4','A4','C#5','E5'],
+    bg: [18, 12, 10],
+    colors: [[200,140,80],[220,160,100],[180,100,60],[240,180,120]],
+    accent: [240,190,130],
+    noiseVol: -34,
+    reverbDecay: 6,
+    filterBase: 500,
+  },
+  forest: {
+    notes: ['E3','G3','A3','B3','D4','E4','G4','A4','B4'],
+    bg: [8, 14, 10],
+    colors: [[60,140,80],[40,120,70],[80,160,100],[50,130,60]],
+    accent: [120,200,140],
+    noiseVol: -30,
+    reverbDecay: 10,
+    filterBase: 350,
+  },
+  ocean: {
+    notes: ['A2','C3','E3','G3','A3','C4','E4','G4','A4'],
+    bg: [8, 12, 18],
+    colors: [[60,100,160],[40,80,140],[80,120,180],[50,90,150]],
+    accent: [100,160,220],
+    noiseVol: -28,
+    reverbDecay: 12,
+    filterBase: 300,
+  }
+};
+
+let currentEnv = 'twilight';
+let env = environments[currentEnv];
+let started = false;
+let mouseX = 0, mouseY = 0;
+let particles = [];
+let ambientPhase = 0;
+
+// Canvas setup
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+resize();
+window.addEventListener('resize', resize);
+
+// Cursor
+const cursor = document.getElementById('cursor');
+document.addEventListener('mousemove', e => {
+  mouseX = e.clientX;
+  mouseY = e.clientY;
+  cursor.style.left = e.clientX + 'px';
+  cursor.style.top = e.clientY + 'px';
+});
+
+// Audio setup
+let synth, reverb, filter, noise, noiseFilter, noiseGain, lfo;
+let audioReady = false;
+
+async function initAudio() {
+  await Tone.start();
+
+  reverb = new Tone.Reverb({ decay: env.reverbDecay, wet: 0.7 }).toDestination();
+  filter = new Tone.Filter(env.filterBase, 'lowpass', -24).connect(reverb);
+
+  synth = new Tone.PolySynth(Tone.Synth, {
+    oscillator: { type: 'sine' },
+    envelope: { attack: 0.8, decay: 2, sustain: 0.3, release: 4 },
+    volume: -18
+  }).connect(filter);
+
+  noiseFilter = new Tone.AutoFilter({
+    frequency: 0.08,
+    baseFrequency: 100,
+    octaves: 3
+  }).connect(reverb).start();
+
+  noise = new Tone.Noise('pink').connect(noiseFilter);
+  noise.volume.value = env.noiseVol;
+  noise.start();
+
+  audioReady = true;
+}
+
+function playNote(x, y) {
+  if (!audioReady) return;
+  const nx = x / window.innerWidth;
+  const ny = y / window.innerHeight;
+
+  const noteIndex = Math.floor(nx * env.notes.length);
+  const note = env.notes[Math.min(noteIndex, env.notes.length - 1)];
+
+  filter.frequency.rampTo(env.filterBase + (1 - ny) * 2000, 0.3);
+
+  const vel = 0.15 + (1 - ny) * 0.25;
+  synth.triggerAttackRelease(note, '4n', undefined, vel);
+}
+
+function switchEnvironment(name) {
+  if (!environments[name]) return;
+  currentEnv = name;
+  env = environments[name];
+
+  document.querySelectorAll('.env-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.env === name);
+  });
+  document.getElementById('envLabel').textContent = name;
+
+  if (audioReady) {
+    reverb.decay = env.reverbDecay;
+    noise.volume.rampTo(env.noiseVol, 1);
+    filter.frequency.rampTo(env.filterBase, 1);
+  }
+}
+
+// Particles
+class Particle {
+  constructor(x, y, color) {
+    this.x = x;
+    this.y = y;
+    this.vx = (Math.random() - 0.5) * 1.5;
+    this.vy = (Math.random() - 0.5) * 1.5 - 0.5;
+    this.life = 1;
+    this.decay = 0.005 + Math.random() * 0.008;
+    this.radius = 2 + Math.random() * 4;
+    this.color = color;
+  }
+
+  update() {
+    this.x += this.vx;
+    this.y += this.vy;
+    this.vy -= 0.01;
+    this.life -= this.decay;
+    this.vx *= 0.99;
+    this.vy *= 0.99;
+  }
+
+  draw(ctx) {
+    const a = this.life * 0.6;
+    const r = Math.max(0.1, this.radius * this.life);
+    const outerR = Math.max(0.2, r * 3);
+    const gradient = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, outerR);
+    gradient.addColorStop(0, `rgba(${this.color[0]},${this.color[1]},${this.color[2]},${a})`);
+    gradient.addColorStop(1, `rgba(${this.color[0]},${this.color[1]},${this.color[2]},0)`);
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, r * 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function spawnParticles(x, y, count) {
+  for (let i = 0; i < count; i++) {
+    const color = env.colors[Math.floor(Math.random() * env.colors.length)];
+    particles.push(new Particle(x, y, color));
+  }
+}
+
+// Ambient glow orbs
+let orbs = [];
+for (let i = 0; i < 5; i++) {
+  orbs.push({
+    x: Math.random() * window.innerWidth,
+    y: Math.random() * window.innerHeight,
+    radius: 100 + Math.random() * 200,
+    speedX: (Math.random() - 0.5) * 0.3,
+    speedY: (Math.random() - 0.5) * 0.3,
+    phase: Math.random() * Math.PI * 2,
+  });
+}
+
+// Render
+function render(time) {
+  const t = time * 0.001;
+  ambientPhase = t;
+
+  // Background with slow breathing
+  const breathe = Math.sin(t * 0.2) * 0.15 + 1;
+  const bg = env.bg;
+  ctx.fillStyle = `rgb(${bg[0]},${bg[1]},${bg[2]})`;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Ambient orbs
+  orbs.forEach(orb => {
+    orb.x += orb.speedX;
+    orb.y += orb.speedY;
+    if (orb.x < -200) orb.x = canvas.width + 200;
+    if (orb.x > canvas.width + 200) orb.x = -200;
+    if (orb.y < -200) orb.y = canvas.height + 200;
+    if (orb.y > canvas.height + 200) orb.y = -200;
+
+    const pulse = Math.sin(t * 0.3 + orb.phase) * 0.3 + 0.7;
+    const r = orb.radius * breathe * pulse;
+    const color = env.colors[0];
+    const gradient = ctx.createRadialGradient(orb.x, orb.y, 0, orb.x, orb.y, r);
+    gradient.addColorStop(0, `rgba(${color[0]},${color[1]},${color[2]},0.03)`);
+    gradient.addColorStop(0.5, `rgba(${color[0]},${color[1]},${color[2]},0.015)`);
+    gradient.addColorStop(1, `rgba(${color[0]},${color[1]},${color[2]},0)`);
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.arc(orb.x, orb.y, r, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  // Mouse glow
+  if (started) {
+    const mgr = 150 + Math.sin(t * 0.5) * 30;
+    const accent = env.accent;
+    const mouseGlow = ctx.createRadialGradient(mouseX, mouseY, 0, mouseX, mouseY, mgr);
+    mouseGlow.addColorStop(0, `rgba(${accent[0]},${accent[1]},${accent[2]},0.06)`);
+    mouseGlow.addColorStop(0.5, `rgba(${accent[0]},${accent[1]},${accent[2]},0.02)`);
+    mouseGlow.addColorStop(1, `rgba(${accent[0]},${accent[1]},${accent[2]},0)`);
+    ctx.fillStyle = mouseGlow;
+    ctx.beginPath();
+    ctx.arc(mouseX, mouseY, mgr, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Cursor color
+    cursor.style.background = `rgba(${accent[0]},${accent[1]},${accent[2]},0.5)`;
+    cursor.style.boxShadow = `0 0 20px rgba(${accent[0]},${accent[1]},${accent[2]},0.3)`;
+  }
+
+  // Particles
+  particles = particles.filter(p => p.life > 0);
+  particles.forEach(p => {
+    p.update();
+    p.draw(ctx);
+  });
+
+  requestAnimationFrame(render);
+}
+
+requestAnimationFrame(render);
+
+// Events
+document.getElementById('enterBtn').addEventListener('click', async () => {
+  await initAudio();
+  started = true;
+  document.getElementById('intro').classList.add('hidden');
+  document.getElementById('envNav').classList.add('visible');
+  document.getElementById('envLabel').classList.add('visible');
+});
+
+canvas.addEventListener('click', e => {
+  if (!started) return;
+  playNote(e.clientX, e.clientY);
+  spawnParticles(e.clientX, e.clientY, 8 + Math.floor(Math.random() * 6));
+});
+
+canvas.addEventListener('mousemove', e => {
+  if (!started) return;
+  if (Math.random() < 0.15) {
+    const color = env.colors[Math.floor(Math.random() * env.colors.length)];
+    particles.push(new Particle(e.clientX, e.clientY, color));
+  }
+
+  if (audioReady) {
+    const ny = e.clientY / window.innerHeight;
+    filter.frequency.rampTo(env.filterBase + (1 - ny) * 1500, 0.1);
+  }
+});
+
+document.querySelectorAll('.env-btn').forEach(btn => {
+  btn.addEventListener('click', () => switchEnvironment(btn.dataset.env));
+});
+
+// Keyboard shortcuts
+document.addEventListener('keydown', e => {
+  if (e.key === '1') switchEnvironment('twilight');
+  if (e.key === '2') switchEnvironment('dawn');
+  if (e.key === '3') switchEnvironment('forest');
+  if (e.key === '4') switchEnvironment('ocean');
+});
+</script>
+</body>
+</html>
